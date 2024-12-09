@@ -389,7 +389,7 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
             # UV
             shutil.copy(slice_UV[m], uv_dir)
             frame_uv_cropped = image_uv[center[0] - int(n * radius):center[0] + int(n * radius),
-                               center[1] - int(n * radius):center[1] + int(n * radius)]
+                                        center[1] - int(n * radius):center[1] + int(n * radius)]
             images_uv.append(frame_uv_cropped)
 
             # creation_time_uv = f'УФ кадр {get_creation_time_windows_local(slice_UV[m])}'
@@ -437,7 +437,7 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
 
         os.chdir(ratio_dir)
         try:
-            cv2.imwrite(f'{i + 5}.tif', frame_ratio)
+            cv2.imwrite(f'{i + averaging}.tif', frame_ratio)
         except:
             print('Проблемы с записью:')
             raise
