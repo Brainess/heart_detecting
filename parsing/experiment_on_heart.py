@@ -7,11 +7,14 @@ import numpy as np
 from scipy import stats
 from scipy.signal import medfilt
 import cv2
+import pandas as pd
+import openpyxl
 
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 
 import inquirer
+from tqdm import tqdm
 
 import win32file
 import win32con
@@ -21,62 +24,62 @@ import datetime
 np.set_printoptions(threshold=sys.maxsize)
 
 
-def get_creation_time_windows_local(filepath):
-    """Получает время создания файла на Windows в локальном часовом поясе.
-
-       Args:
-        filepath: Путь к файлу.
-
-       Returns:
-        Время создания файла в локальном часовом поясе как объект datetime,
-        или None, если произошла ошибка.
-    """
-    try:
-        file_handle = win32file.CreateFile(
-            filepath,
-            win32con.GENERIC_READ,
-            win32con.FILE_SHARE_READ,
-            None,
-            win32con.OPEN_EXISTING,
-            win32con.FILE_ATTRIBUTE_NORMAL,
-            None
-        )
-
-        creation_time_filetime = win32file.GetFileTime(file_handle)[0]  # Получаем FILETIME структуру
-        win32file.CloseHandle(file_handle)
-
-        # Преобразование FILETIME в datetime
-        creation_time_seconds = creation_time_filetime.timestamp()  # timestamp() преобразует в секунды
-
-        timestamp_utc = datetime.datetime.utcfromtimestamp(creation_time_seconds)
-
-        # Преобразование из UTC в локальное время
-        local_tz = datetime.datetime.now(datetime.timezone.utc).astimezone().tzinfo
-        local_creation_time = timestamp_utc.replace(tzinfo=datetime.timezone.utc).astimezone(local_tz)
-
-        return local_creation_time.strftime("%H:%M:%S:%f")
-
-    except FileNotFoundError:
-        print(f"Файл не найден: {filepath}")
-        return None
-    except pywintypes.error as e:
-        print(f"Ошибка при получении времени создания: {e}")
-        return None
-    except Exception as e:  # Добавили общий обработчик исключений
-        print(f"Произошла непредвиденная ошибка: {e}")
-        return None
+# def get_creation_time_windows_local(filepath):
+#     """Получает время создания файла на Windows в локальном часовом поясе.
+#
+#        Args:
+#         filepath: Путь к файлу.
+#
+#        Returns:
+#         Время создания файла в локальном часовом поясе как объект datetime,
+#         или None, если произошла ошибка.
+#     """
+#     try:
+#         file_handle = win32file.CreateFile(
+#             filepath,
+#             win32con.GENERIC_READ,
+#             win32con.FILE_SHARE_READ,
+#             None,
+#             win32con.OPEN_EXISTING,
+#             win32con.FILE_ATTRIBUTE_NORMAL,
+#             None
+#         )
+#
+#         creation_time_filetime = win32file.GetFileTime(file_handle)[0]  # Получаем FILETIME структуру
+#         win32file.CloseHandle(file_handle)
+#
+#         # Преобразование FILETIME в datetime
+#         creation_time_seconds = creation_time_filetime.timestamp()  # timestamp() преобразует в секунды
+#
+#         timestamp_utc = datetime.datetime.utcfromtimestamp(creation_time_seconds)
+#
+#         # Преобразование из UTC в локальное время
+#         local_tz = datetime.datetime.now(datetime.timezone.utc).astimezone().tzinfo
+#         local_creation_time = timestamp_utc.replace(tzinfo=datetime.timezone.utc).astimezone(local_tz)
+#
+#         return local_creation_time.strftime("%H:%M:%S:%f")
+#
+#     except FileNotFoundError:
+#         print(f"Файл не найден: {filepath}")
+#         return None
+#     except pywintypes.error as e:
+#         print(f"Ошибка при получении времени создания: {e}")
+#         return None
+#     except Exception as e:  # Добавили общий обработчик исключений
+#         print(f"Произошла непредвиденная ошибка: {e}")
+#         return None
 
 
 # функция для просмотра изображения
-def viewImage(image_for_view, name_of_window):
-    height, width = image_for_view.shape[:2]
-    new_width = 640
-    new_height = int(height * (new_width / width))
-    resized_img = cv2.resize(image_for_view, (new_width, new_height))
-    cv2.namedWindow(name_of_window, cv2.WINDOW_AUTOSIZE)
-    cv2.imshow(name_of_window, resized_img)
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
+# def viewImage(image_for_view, name_of_window):
+#     height, width = image_for_view.shape[:2]
+#     new_width = 640
+#     new_height = int(height * (new_width / width))
+#     resized_img = cv2.resize(image_for_view, (new_width, new_height))
+#     cv2.namedWindow(name_of_window, cv2.WINDOW_AUTOSIZE)
+#     cv2.imshow(name_of_window, resized_img)
+#     cv2.waitKey(0)
+#     cv2.destroyAllWindows()
 
 
 # функция для определения УФ/синего в паре кадров
@@ -84,11 +87,11 @@ def UV_or_blue(frame_1, frame_2):
     if np.sum(frame_2) / np.sum(frame_1) > 1:
         # frame_uv = frame_2
         # frame_blue = frame_1
-        frame_1_UV = False
+        frame_1_UV = True
     else:
         # frame_uv = frame_1
         # frame_blue = frame_2
-        frame_1_UV = True
+        frame_1_UV = False
     return frame_1_UV
 
 
@@ -130,12 +133,6 @@ def soska_detection(image_for_detection, binning: int = 1):
         print('Круг найти не удалось')
 
 
-# функция для записи в txt-файл
-def write_to_txt(string: str, file_directory: str = os.getcwd(), name: str = 'noname'):
-    with open(fr'{file_directory}\{name}.txt', 'w', encoding="UTF-8") as file_txt:
-        file_txt.write(f'{string}\n')
-
-
 # функция для получения цвета графика по длине волны
 def wavelength_to_rgb(wavelength):
     """Converts a wavelength in nanometers to an approximate RGB color."""
@@ -174,44 +171,50 @@ def wavelength_to_rgb(wavelength):
 # функция для построения и сохранения графика
 def graph_for_3(x1: list, y1: list, err1: list, x2: list, y2: list, err2: list, x3: list, y3: list, err3: list,
                 graph_dir: os.getcwd(), name_of_graph: str = 'noname_graph'):
-    # сглаживание
-    # y1_smoothed = medfilt(y1, kernel_size=window_size)  # применение медианного фильтра
-    # y2_smoothed = medfilt(y2, kernel_size=window_size)
-    # y3_smoothed = medfilt(y3, kernel_size=window_size)
-
     fig, ax1 = plt.subplots(figsize=(10, 6))
 
-    wavelength_1 = 405
-    wavelength_1_str = '{405}'
-    R1, G1, B1 = wavelength_to_rgb(wavelength_1)
+    # Цвета для графиков
+    R_405, G_405, B_405 = wavelength_to_rgb(405)  # Фиолетовый для 405 нм
+    R_473, G_473, B_473 = wavelength_to_rgb(473)  # Синий для 473 нм
+    R_ratio, G_ratio, B_ratio = (0, 0.5, 0)  # Тёмно-зелёный для Ratio
 
-    wavelength_2 = 470
-    wavelength_2_str = '{470}'
-    R2, G2, B2 = wavelength_to_rgb(wavelength_2)
-
-    wavelength_3 = 525
-    R3, G3, B3 = wavelength_to_rgb(wavelength_3)
-
-    ax1.errorbar(x1, y1, yerr=err1, fmt='o-', ecolor=(R1, G1, B1), elinewidth=0.5, capsize=5, capthick=2,
-                 label=f'$F_{wavelength_1_str}$', color=(R1, G1, B1))
-    ax1.errorbar(x2, y2, yerr=err2, fmt='o-', ecolor=(R2, G2, B2), elinewidth=0.5, capsize=5, capthick=2,
-                 label=f'$F_{wavelength_2_str}$', color=(R2, G2, B2))
-    ax1.set_ylabel('Fluorescence signal')
+    # Первая ось Y (слева) - 405 нм
+    ax1.errorbar(x1, y1, yerr=err1, fmt='o-', ecolor=(R_405, G_405, B_405),
+                 elinewidth=0.5, capsize=5, capthick=2, color=(R_405, G_405, B_405),
+                 label=f'$F_{{405}}$')
+    ax1.set_ylabel('Fluorescence (405 nm)', color=(R_405, G_405, B_405))
+    ax1.tick_params(axis='y', labelcolor=(R_405, G_405, B_405))
     ax1.set_xlabel('Time, s')
-    ax1.xaxis.set_major_locator(MaxNLocator(5))
-    ax1.grid(which='major', axis='y', linestyle='')
+    ax1.grid(which='major', axis='y', linestyle='--', alpha=0.5)
 
+    # Вторая ось Y (справа) - 473 нм
     ax2 = ax1.twinx()
-    ax2.errorbar(x3, y3, yerr=err3, fmt='o-', ecolor=(R3, G3, B3), elinewidth=0.5, capsize=5, capthick=2,
-                 label=f'Ratio $F_{wavelength_2_str}/F_{wavelength_1_str}$', color=(R3, G3, B3))
-    ax2.set_ylabel('Ratio signal')
+    ax2.errorbar(x2, y2, yerr=err2, fmt='o-', ecolor=(R_473, G_473, B_473),
+                 elinewidth=0.5, capsize=5, capthick=2, color=(R_473, G_473, B_473),
+                 label=f'$F_{{473}}$')
+    ax2.set_ylabel('Fluorescence (473 nm)', color=(R_473, G_473, B_473))
+    ax2.tick_params(axis='y', labelcolor=(R_473, G_473, B_473))
 
-    fig.suptitle(f'{name_of_graph}')  # Заголовок для всей фигуры
-    fig.legend(fontsize=14, loc="upper right", bbox_to_anchor=(1, 1))  # легенда для всей фигуры
+    # Третья ось Y (справа, сдвинутая) - Ratio 473/405
+    ax3 = ax1.twinx()
+    ax3.spines['right'].set_position(('outward', 60))  # Сдвигаем ось вправо
+    ax3.errorbar(x3, y3, yerr=err3, fmt='s-', ecolor=(R_ratio, G_ratio, B_ratio),
+                 elinewidth=2, capsize=5, capthick=2, color=(R_ratio, G_ratio, B_ratio),
+                 label='Ratio $F_{473}/F_{405}$')
+    ax3.set_ylabel('Ratio (473/405)', color=(R_ratio, G_ratio, B_ratio))
+    ax3.tick_params(axis='y', labelcolor=(R_ratio, G_ratio, B_ratio))
 
-    # Настройка общего вида
+    # Объединение легенд
+    lines1, labels1 = ax1.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    lines3, labels3 = ax3.get_legend_handles_labels()
+    ax1.legend(lines1 + lines2 + lines3, labels1 + labels2 + labels3,
+               loc='upper left', bbox_to_anchor=(0, 1.2))
+
+    plt.title(f'{name_of_graph}')
     plt.tight_layout()
     plt.savefig(os.path.join(graph_dir, f'{name_of_graph}.png'))
+    plt.close()
 
 
 # функция для создания директорий
@@ -269,7 +272,13 @@ def folders_creation(folder_directory):
 
 
 # функция для расчёта усреднённого ratio-сигнала внутри присоски
-def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, search_sucker: int = 0):
+def ratio_of_mean_channels(images_directory, electron_noise: np.float32, averaging: int = 5, fps: int = 10,
+                           search_sucker: int = 0):
+    # Создаём DataFrame для хранения данных
+    df = pd.DataFrame(columns=['Time', 'Intensity_UV', 'Error_UV',
+                               'Intensity_Blue', 'Error_Blue',
+                               'Intensity_Ratio', 'Error_Ratio'])
+
     # переходим в мышиную папку
     os.chdir(images_directory)
 
@@ -291,7 +300,7 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
     images = os.listdir()
 
     # сортировка
-    mouse_number = re.search(r'AM\d+-', images[0]).group()
+    mouse_name = re.search(r'AM\d+', images[0]).group()
     numbers = []
     for file in images:
         number = re.search(r'-\d+', file).group()
@@ -300,7 +309,7 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
     numbers.sort()
     images = []
     for number in numbers:
-        images.append(f'{mouse_number}{"{:03d}".format(number)}.tif')
+        images.append(f'{mouse_name}-{"{:03d}".format(number)}.tif')
 
     # найдём первый кадр в УФ (frame_1_UV_check проверяет, что первый кадр в массиве является УФ)
     image0 = cv2.imread(images[0], cv2.IMREAD_GRAYSCALE)
@@ -337,18 +346,18 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
         blue_frame = cv2.imread('prisoska_Blue.tif', cv2.IMREAD_GRAYSCALE)
 
         if search_sucker:
-            cv2.imwrite('prisoska_UV.tif', cv2.circle(uv_frame, center, radius, (0, 0, 255), 10))
-        cv2.imwrite(f'crop_UV.tif', cv2.rectangle(uv_frame,
+            cv2.imwrite('prisoska_UV.png', cv2.circle(uv_frame, center, radius, (255, 255, 255), 10))
+            cv2.imwrite('prisoska_Blue.png', cv2.circle(blue_frame, center, radius, (255, 255, 255), 10))
+
+        cv2.imwrite(f'crop_UV.png', cv2.rectangle(uv_frame,
                                                   pt1=(center[0] - int(n * radius), center[1] - int(n * radius)),
                                                   pt2=(center[0] + int(n * radius), center[1] + int(n * radius)),
-                                                  color=(0, 0, 255), thickness=10))
+                                                  color=(255, 255, 255), thickness=10))
 
-        if search_sucker:
-            cv2.imwrite('prisoska_Blue.tif', cv2.circle(blue_frame, center, radius, (0, 0, 255), 10))
-        cv2.imwrite(f'crop_Blue.tif', cv2.rectangle(blue_frame,
+        cv2.imwrite(f'crop_Blue.png', cv2.rectangle(blue_frame,
                                                     pt1=(center[0] - int(n * radius), center[1] - int(n * radius)),
                                                     pt2=(center[0] + int(n * radius), center[1] + int(n * radius)),
-                                                    color=(0, 0, 255), thickness=10))
+                                                    color=(255, 255, 255), thickness=10))
     except:
         print('Проблемы с записью:')
         raise
@@ -361,6 +370,7 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
     err_uv = []
     err_blue = []
     err_ratio = []
+
     timeline_uv = []
     tau = 1 / fps  # длительность кадра(по умолчанию примерно 100 мс)
     t_uv = (tau * 2 * averaging - tau) if frame_1_UV_check else (tau * 2 * averaging)
@@ -369,7 +379,11 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
     timeline_ratio = []
     t_ratio = (1 / fps) * 2 * averaging  # длительность кадра * 2 канала * количество кадров для усреднения
 
-    for i in range(0, int(len(images) / 2), averaging):
+    counts = int(len(images) / 2)
+
+    multiplier = 1
+
+    for i in tqdm(range(0, counts, averaging)):
         images_uv = []
         images_blue = []
 
@@ -377,9 +391,9 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
             break
         # берём m-е усреднение
         for m in range(i, i + averaging):
-            image_uv = cv2.imread(slice_UV[m], cv2.IMREAD_GRAYSCALE)
+            image_uv = cv2.imread(slice_UV[m], cv2.IMREAD_UNCHANGED) - electron_noise
 
-            image_blue = cv2.imread(slice_blue[m], cv2.IMREAD_GRAYSCALE)
+            image_blue = cv2.imread(slice_blue[m], cv2.IMREAD_UNCHANGED) - electron_noise
 
             # frame_m_UV_check = UV_or_blue(image_uv, image_blue)
             # if not frame_m_UV_check == frame_1_UV_check:  # проверка, что порядок кадров не сбивается
@@ -389,7 +403,7 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
             # UV
             shutil.copy(slice_UV[m], uv_dir)
             frame_uv_cropped = image_uv[center[0] - int(n * radius):center[0] + int(n * radius),
-                                        center[1] - int(n * radius):center[1] + int(n * radius)]
+                               center[1] - int(n * radius):center[1] + int(n * radius)]
             images_uv.append(frame_uv_cropped)
 
             # creation_time_uv = f'УФ кадр {get_creation_time_windows_local(slice_UV[m])}'
@@ -413,27 +427,53 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
             # write_to_txt(creation_time_blue if frame_1_UV_check else creation_time_uv,
             #              images_directory, 'All_timestamps')
 
+        # uv
         mean_uv = np.mean(images_uv, axis=0).astype(np.float32)
-        intense_uv.append(np.sum(mean_uv))
-        sem_uv = stats.sem(images_uv)
-        err_uv.append(np.sum(sem_uv))
+        intense_uv.append(np.mean(mean_uv))
+
+        stacked_uv = np.stack(images_uv)
+        std_uv = np.std(stacked_uv, axis=0, ddof=1)
+        sem_uv = std_uv / np.sqrt(len(images_uv))
+        err_uv.append(np.mean(sem_uv))
+
         timeline_uv.append(t_uv)
         t_uv += (1 / fps) * 2 * averaging
+
+        # blue
         mean_blue = np.mean(images_blue, axis=0).astype(np.float32)
-        intense_blue.append(np.sum(mean_blue))
-        sem_blue = stats.sem(images_blue)
-        err_blue.append(np.sum(sem_blue))
+        # if i == 0:
+        #     multiplier = mean_uv/mean_blue
+        intense_blue.append(np.mean(mean_blue))  #*multiplier))
+
+        stacked_blue = np.stack(images_blue)
+        std_blue = np.std(stacked_blue, axis=0, ddof=1)
+        sem_blue = std_blue / np.sqrt(len(images_blue))
+        err_blue.append(np.mean(sem_blue))
+
         timeline_blue.append(t_blue)
         t_blue += (1 / fps) * 2 * averaging
 
+        # ratio
         frame_ratio = (mean_blue / mean_uv).astype(np.float32)
         intense_ratio.append(frame_ratio.mean(axis=0).mean())
-        sem_ratio = ((frame_ratio.mean(axis=0).mean()) *
-                     np.sqrt(((sem_blue / mean_blue) ** 2).astype(np.float32).mean(axis=0).mean() +
-                     ((sem_uv / mean_uv) ** 2).astype(np.float32).mean(axis=0).mean()))
-        err_ratio.append(sem_ratio)
+
+        # Оценка стандартной ошибки для отношения (ratio)
+        sem_ratio = np.sqrt((sem_blue / mean_uv) ** 2 + (sem_uv * mean_blue / mean_uv ** 2) ** 2)
+        err_ratio.append(np.mean(sem_ratio))
+
         timeline_ratio.append(t_ratio)
         t_ratio += (1 / fps) * 2 * averaging
+
+        # Добавляем данные в DataFrame
+        df.loc[len(df)] = {
+            'Time': t_ratio,
+            'Intensity_UV': np.mean(mean_uv),
+            'Error_UV': np.mean(sem_uv),
+            'Intensity_Blue': np.mean(mean_blue),
+            'Error_Blue': np.mean(sem_blue),
+            'Intensity_Ratio': frame_ratio.mean(),
+            'Error_Ratio': np.mean(sem_ratio)
+        }
 
         os.chdir(ratio_dir)
         try:
@@ -444,7 +484,15 @@ def ratio_of_mean_channels(images_directory, averaging: int = 5, fps: int = 10, 
         os.chdir(raw_dir)
 
     graph_for_3(timeline_uv, intense_uv, err_uv, timeline_blue, intense_blue, err_blue, timeline_ratio,
-                intense_ratio, err_ratio, media_dir, 'SypHer3s')
+                intense_ratio, err_ratio, media_dir, f'{mouse_name}')
+
+    # Сохраняем DataFrame в Excel
+    try:
+        excel_path = os.path.join(media_dir, f'{mouse_name}_results.xlsx')
+        df.to_excel(excel_path, float_format="%.2f", index=False, engine='openpyxl')
+        print(f'Результаты сохранены в {excel_path}')
+    except Exception as er:
+        print(f'Шеф, у нас проблемы с экселем! Ошибка: {er}')
 
 
 # определяем, где находится эпизод
@@ -456,10 +504,20 @@ mouses = os.listdir()
 mouse_directories = []
 
 # создаём список мышиных папок
-for mouse in mouses:
-    full_path = os.path.join(episode_directory, mouse)
-    if os.path.isdir(full_path) and mouse != 'ffc':
-        mouse_directories.append(mouse)
+mouse_directories = [mouse for mouse in mouses if
+                     os.path.isdir(os.path.join(episode_directory, mouse)) and mouse != 'phys']
+
+# электронный шум для дня
+av_noise = 0.0
+en_dir = fr'{episode_directory}\phys\electron noise'
+if os.path.isdir(en_dir):
+    os.chdir(en_dir)
+    # im_en_list = os.listdir()
+    frames = np.array([cv2.imread(frame, cv2.IMREAD_UNCHANGED) for frame in os.listdir()], dtype=np.float32)
+    av_noise = np.mean(frames, axis=None, dtype=np.float32)
+    print(f'Электронный шум: {av_noise}')
+else:
+    print('Шум не учтён')
 
 # определяем, по какому количеству кадров будем усреднять
 average_count = int(input('Введите количество кадров, по которым происходит усреднение:\n'))
@@ -494,7 +552,7 @@ match dir_count.get('dir_count'):
     case 'All':
         # парсим все изображения во всех папках
         for mouse_directory in mouse_directories:
-            ratio_of_mean_channels(fr'{episode_directory}\{mouse_directory}', average_count, 10, search)
+            ratio_of_mean_channels(fr'{episode_directory}\{mouse_directory}', av_noise, average_count, 10, search)
             print(f'Обработал папку {mouse_directory}')
         print(f'\nОбработка всех папок завершена')
     case 'Select folder':
@@ -506,5 +564,5 @@ match dir_count.get('dir_count'):
             )
         ]
         mouse_directory = inquirer.prompt(question).get('dir')
-        ratio_of_mean_channels(fr'{episode_directory}\{mouse_directory}', average_count, 10, search)
+        ratio_of_mean_channels(fr'{episode_directory}\{mouse_directory}', av_noise, average_count, 10, search)
         print(f'Обработал папку {mouse_directory}')
